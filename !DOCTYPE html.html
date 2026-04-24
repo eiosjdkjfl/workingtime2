@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>대림항업 근무시간 관리</title>
+<style>
+    body { font-family: Arial; text-align: center; }
+    table { margin: 20px auto; border-collapse: collapse; width: 95%; }
+    th, td { border: 1px solid #333; padding: 8px; }
+    th { background-color: #f2f2f2; }
+
+    .day-col { width: 50px; }
+
+    tr:hover { background-color: #ffe0e0; cursor: pointer; }
+
+    button { margin-left: 5px; padding: 5px 10px; cursor: pointer; }
+    input { margin:5px; padding:5px; }
+    h1 { cursor: pointer; }
+</style>
+</head>
+
+<body>
+
+<h1 onclick="renderTable()">
+    대림항업 근무시간 관리
+    <button onclick="event.stopPropagation(); showHistory()">이전 기록 열람</button>
+
+    <input type="text" id="searchName" placeholder="이름 검색">
+    <button onclick="event.stopPropagation(); searchData()">찾기</button>
+</h1>
+
+<table id="workTable">
+    <thead>
+        <tr>
+            <th>번호</th>
+            <th>이름</th>
+            <th>소속</th>
+            <th>근무시간</th>
+            <th class="day-col">월</th>
+            <th class="day-col">화</th>
+            <th class="day-col">수</th>
+            <th class="day-col">목</th>
+            <th class="day-col">금</th>
+            <th class="day-col">토</th>
+            <th class="day-col">일</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+
+<h3>정보 입력란</h3>
+
+<input type="text" id="name" placeholder="이름">
+<input type="text" id="dept" placeholder="소속">
+<input type="number" id="hours" placeholder="근무시간">
+
+<input type="number" id="year" placeholder="년" style="width:70px;">
+<input type="number" id="month" placeholder="월" style="width:50px;">
+<input type="number" id="day" placeholder="일" style="width:50px;">
+
+<button onclick="addData()">추가</button>
+
+<script>
+let currentData = {};
+
+// 저장
+function saveData(){
+    localStorage.setItem("workData", JSON.stringify(currentData));
+}
+
+// 불러오기
+function loadData(){
+    let data = localStorage.getItem("workData");
+    if(data){
+        currentData = JSON.parse(data);
+    }
+}
+
+// 오늘 날짜
+window.onload = function(){
+    let today = new Date();
+    document.getElementById("year").value = today.getFullYear();
+    document.getElementById("month").value = today.getMonth()+1;
+    document.getElementById("day").value = today.getDate();
+
+    loadData();
+    renderTable();
+};
+
+// 요일 인덱스
+function getDayIndex(dateStr){
+    let d = new Date(dateStr);
+    let day = d.getDay();
+    return (day === 0) ? 6 : day - 1;
+}
+
+// 주 키
+function getWeekKey(dateStr){
+    let d = new Date(dateStr);
+    let day = d.getDay();
+    let mondayOffset = (day === 0 ? -6 : 1 - day);
+
+    let monday = new Date(d);
+    monday.setDate(d.getDate() + mondayOffset);
+
+    let sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+
+    return monday.toISOString().split("T")[0] + "~" + sunday.toISOString().split("T")[0];
+}
+
+function addData(){
+    let name = document.getElementById("name").value;
+    let dept = document.getElementById("dept").value;
+    let hours = parseFloat(document.getElementById("hours").value);
+
+    let y = document.getElementById("year").value;
+    let m = document.getElementById("month").value;
+    let d = document.getElementById("day").value;
+
+    if(!name || !dept || !hours || !y || !m || !d) return;
+
+    let date = `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    let key = getWeekKey(date);
+
+    if(!currentData[key]) currentData[key] = [];
+
+    let dayIdx = getDayIndex(date);
+    let found = currentData[key].find(i => i.name===name && i.dept===dept);
+
+    if(found){
+        found.total -= found.days[dayIdx];
+        found.days[dayIdx] = hours;
+        found.total += hours;
+        found.updated = Date.now();
+    } else {
+        let arr = [0,0,0,0,0,0,0];
+        arr[dayIdx] = hours;
+
+        currentData[key].push({
+            name, dept,
+            days: arr,
+            total: hours,
+            updated: Date.now()
+        });
+    }
+
+    saveData();
+    renderTable();
+}
+
+// 삭제 함수
+function deleteRow(weekKey, index){
+    if(confirm("해당 기록을 삭제하시겠습니까?")){
+        currentData[weekKey].splice(index,1);
+
+        // 해당 주 데이터가 비면 삭제
+        if(currentData[weekKey].length === 0){
+            delete currentData[weekKey];
+        }
+
+        saveData();
+        renderTable();
+    }
+}
+
+// 렌더링
+function renderTable(filtered=null){
+    let tbody = document.querySelector("#workTable tbody");
+    tbody.innerHTML="";
+
+    let keys = Object.keys(currentData);
+    if(keys.length===0) return;
+
+    let latest = keys.sort().pop();
+    let data = currentData[latest];
+
+    if(filtered){
+        data = data.filter(i => i.name.includes(filtered));
+    }
+
+    let sorted = data.sort((a,b)=> b.updated - a.updated);
+
+    sorted.forEach((item,i)=>{
+        tbody.innerHTML += `
+        <tr onclick="deleteRow('${latest}', ${i})">
+            <td>${i+1}</td>
+            <td>${item.name}</td>
+            <td>${item.dept}</td>
+            <td>${item.total}</td>
+            ${item.days.map(d=>`<td>${d}</td>`).join("")}
+        </tr>`;
+    });
+}
+
+// 검색
+function searchData(){
+    let keyword = document.getElementById("searchName").value.trim();
+    if(keyword==="") renderTable();
+    else renderTable(keyword);
+}
+
+// 이전 기록
+function showHistory(){
+    let tbody = document.querySelector("#workTable tbody");
+    tbody.innerHTML="";
+
+    let keys = Object.keys(currentData).sort().reverse();
+
+    keys.forEach((key,idx)=>{
+        tbody.innerHTML += `
+        <tr style="background:#ddd;">
+            <td colspan="11">${idx+1}. ${key}</td>
+        </tr>`;
+
+        currentData[key].forEach((item,i)=>{
+            tbody.innerHTML += `
+            <tr onclick="deleteRow('${key}', ${i})">
+                <td>${i+1}</td>
+                <td>${item.name}</td>
+                <td>${item.dept}</td>
+                <td>${item.total}</td>
+                ${item.days.map(d=>`<td>${d}</td>`).join("")}
+            </tr>`;
+        });
+    });
+}
+
+// 엔터 처리
+document.addEventListener("keydown", function(e){
+    if(e.key==="Enter"){
+        let search = document.getElementById("searchName").value;
+        let inputs = ["name","dept","hours","year","month","day"];
+        let isFull = inputs.every(id => document.getElementById(id).value);
+
+        if(search){
+            searchData();
+        } else if(isFull){
+            addData();
+        }
+    }
+});
+</script>
+
+</body>
+</html>
